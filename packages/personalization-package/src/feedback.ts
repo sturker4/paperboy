@@ -1,0 +1,56 @@
+import type { UserState } from "./types";
+import { l2Normalize } from "./math";
+
+export function recomputeUserVector(user: UserState): number[] {
+  const base = user.base_vector ?? user.vector;
+  const dim = base.length;
+  const out = new Array(dim).fill(0);
+
+  const wBase = 0.8;
+  const wPlus = 0.7;
+  const wMinus = 0.6;
+
+  for (let i = 0; i < dim; i++) out[i] += wBase * base[i];
+
+  if (user.v_plus.length) {
+    for (let i = 0; i < dim; i++) {
+      let sum = 0;
+      for (const v of user.v_plus) sum += v[i];
+      out[i] += wPlus * (sum / user.v_plus.length);
+    }
+  }
+
+  if (user.v_minus.length) {
+    for (let i = 0; i < dim; i++) {
+      let sum = 0;
+      for (const v of user.v_minus) sum += v[i];
+      out[i] -= wMinus * (sum / user.v_minus.length);
+    }
+  }
+
+  return l2Normalize(out);
+}
+
+export function like(user: UserState, itemVector: number[]): UserState {
+  const v_plus = [...user.v_plus, itemVector].slice(-3);
+  const next: UserState = {
+    ...user,
+    v_plus,
+    vector: recomputeUserVector({ ...user, v_plus }),
+  };
+  return next;
+}
+
+export function dislike(user: UserState, itemId: string, itemVector: number[]): UserState {
+  const v_minus = [...user.v_minus, itemVector].slice(-3);
+  const blockedIds = Array.from(new Set([...(user.blockedIds || []), itemId])).slice(-20);
+  const next: UserState = {
+    ...user,
+    v_minus,
+    blockedIds,
+    vector: recomputeUserVector({ ...user, v_minus }),
+  };
+  return next;
+}
+
+
