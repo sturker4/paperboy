@@ -58,4 +58,4 @@ export const generateUserDigests = inngest.createFunction(
     }
     return { message: `Sent digests to ${allUsers.length} users.` };
   }
-);
+); 
