@@ -1,6 +1,6 @@
 import { inngest } from './client';
 import { ingestOnce, type Article } from 'news-ingestion-package';
-import { rankFromArticles } from 'personalization-package';
+import { rankFromArticles } from 'paperboy-personalization';
 import { db } from '@/lib/db';
 import { articles, users } from '@/lib/db/schema';
 import { sendWhatsAppMessage } from '@/lib/twilio';

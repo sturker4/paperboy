@@ -6,7 +6,14 @@ settings:
 
 importers:
 
-  .: {}
+  .:
+    dependencies:
+      news-ingestion-package:
+        specifier: workspace:*
+        version: link:packages/news-ingestion-package
+      paperboy-personalization:
+        specifier: workspace:*
+        version: link:packages/personalization-package
 
   apps/web:
     dependencies:
@@ -19,9 +26,15 @@ importers:
       inngest:
         specifier: ^3.40.1
         version: 3.40.1(next@15.5.0(@opentelemetry/api@1.9.0)(react-dom@19.1.0(react@19.1.0))(react@19.1.0))(typescript@5.9.2)
+      news-ingestion-package:
+        specifier: workspace:*
+        version: link:../../packages/news-ingestion-package
       next:
         specifier: 15.5.0
         version: 15.5.0(@opentelemetry/api@1.9.0)(react-dom@19.1.0(react@19.1.0))(react@19.1.0)
+      paperboy-personalization:
+        specifier: workspace:*
+        version: link:../../packages/personalization-package
       react:
         specifier: 19.1.0
         version: 19.1.0

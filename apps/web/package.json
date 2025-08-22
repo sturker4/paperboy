@@ -13,7 +13,9 @@
     "@neondatabase/serverless": "^1.0.1",
     "drizzle-orm": "^0.44.4",
     "inngest": "^3.40.1",
+    "news-ingestion-package": "workspace:*",
     "next": "15.5.0",
+    "paperboy-personalization": "workspace:*",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "zod": "^4.0.17"
