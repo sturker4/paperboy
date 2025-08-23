@@ -29,6 +29,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/webpack": "^5.28.5",
     "dotenv": "^17.2.1",
     "dotenv-cli": "^10.0.0",
     "drizzle-kit": "^0.31.4",
