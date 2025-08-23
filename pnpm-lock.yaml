@@ -30,7 +30,7 @@ importers:
         specifier: ^3.40.1
         version: 3.40.1(next@15.5.0(@opentelemetry/api@1.9.0)(react-dom@19.1.0(react@19.1.0))(react@19.1.0))(typescript@5.9.2)
       news-ingestion-package:
-        specifier: workspace:*
+        specifier: file:../../packages/news-ingestion-package
         version: link:../../packages/news-ingestion-package
       next:
         specifier: 15.5.0
@@ -39,7 +39,7 @@ importers:
         specifier: ^5.15.0
         version: 5.15.0(zod@4.0.17)
       paperboy-personalization:
-        specifier: workspace:*
+        specifier: file:../../packages/personalization-package
         version: link:../../packages/personalization-package
       react:
         specifier: 19.1.0
