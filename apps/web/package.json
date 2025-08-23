@@ -4,9 +4,11 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "prebuild": "pnpm --dir ../../packages/news-ingestion-package run build && pnpm --dir ../../packages/personalization-package run build",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "postinstall": "pnpm --dir ../../packages/news-ingestion-package run build && pnpm --dir ../../packages/personalization-package run build",
     "db:push": "dotenv -e .env.local -- drizzle-kit push"
   },
   "dependencies": {
