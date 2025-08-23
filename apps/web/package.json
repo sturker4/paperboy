@@ -4,7 +4,6 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "prebuild": "[ -f ../../packages/news-ingestion-package/package.json ] && pnpm --dir ../../packages/news-ingestion-package run build || true && [ -f ../../packages/personalization-package/package.json ] && pnpm --dir ../../packages/personalization-package run build || true",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
