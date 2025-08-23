@@ -17,7 +17,9 @@ build/
 
 # Data files
 data/
-*.json
+# Keep configuration JSON files tracked
+!package.json
+!tsconfig.json
 
 # OS files
 .DS_Store

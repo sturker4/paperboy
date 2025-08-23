@@ -1,0 +1,46 @@
+{
+  "name": "news-ingestion-package",
+  "version": "1.0.0",
+  "description": "Complete RSS news ingestion, content extraction, and embedding generation package",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "clean": "rm -rf dist",
+    "prepare": "npm run clean && npm run build",
+    "ingest": "node dist/core/ingest.js"
+  },
+  "keywords": [
+    "rss",
+    "news",
+    "ingestion",
+    "embedding",
+    "openai",
+    "content-extraction",
+    "readability"
+  ],
+  "author": "Your Name",
+  "license": "MIT",
+  "dependencies": {
+    "rss-parser": "^3.13.0",
+    "@mozilla/readability": "^0.5.0",
+    "linkedom": "^0.16.8" 
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0"
+  },
+  "peerDependencies": {
+    "typescript": ">=5.0.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
