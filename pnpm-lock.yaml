@@ -105,13 +105,13 @@ importers:
       rss-parser:
         specifier: ^3.13.0
         version: 3.13.0
+      typescript:
+        specifier: '>=5.0.0'
+        version: 5.9.2
     devDependencies:
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.11
-      typescript:
-        specifier: ^5.0.0
-        version: 5.9.2
 
   packages/personalization-package:
     dependencies:
