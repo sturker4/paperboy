@@ -13,7 +13,7 @@
   "license": "ISC",
   "packageManager": "pnpm@10.15.0",
   "dependencies": {
-    "news-ingestion-package": "workspace:*",
-    "paperboy-personalization": "workspace:*"
+    "paperboy-personalization": "workspace:*",
+    "news-ingestion-package": "workspace:*"
   }
 }
