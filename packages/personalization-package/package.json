@@ -1,24 +1,31 @@
 {
   "name": "paperboy-personalization",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     }
   },
+  "files": [
+    "dist"
+  ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "clean": "rm -rf dist",
-    "prepare": "npm run build"
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rimraf dist",
+    "prepare": "npm run clean && npm run build"
   },
   "dependencies": {},
   "peerDependencies": {
     "typescript": ">=5.0.0"
+  },
+  "devDependencies": {
+    "rimraf": "^5.0.5",
+    "typescript": "^5.0.0",
+    "@types/node": "^20.0.0"
   }
 }
 
