@@ -1,19 +1,45 @@
 import { NextResponse } from 'next/server';
+import twilio from 'twilio';
 import { db } from '@/lib/db';
 import { users } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
 import { like } from 'paperboy-personalization';
 
-// Twilio sends data as URL-encoded, not JSON
-import { parse } from 'querystring';
+// Twilio sends data as URL-encoded, not JSON.
+// Use URLSearchParams for simple, built-in parsing.
+
+// Ensure Node.js runtime for Twilio helper and crypto; avoid static optimization.
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
   try {
+    // Read raw body and parse as URL-encoded form fields
     const body = await request.text();
-    const parsedBody = parse(body);
+    const params = new URLSearchParams(body);
 
-    const fromNumber = parsedBody.From as string; // e.g., 'whatsapp:+1234567890'
-    const message = (parsedBody.Body as string).toLowerCase().trim();
+    // Validate Twilio signature when possible (recommended).
+    // - We reconstruct the exact public URL Twilio hits using headers from Vercel.
+    // - We pass the parsed form params object for x-www-form-urlencoded validation.
+    const signature = request.headers.get('x-twilio-signature') ?? '';
+    const proto = request.headers.get('x-forwarded-proto') ?? 'https';
+    const host = request.headers.get('host') ?? '';
+    const url = `${proto}://${host}/api/webhook/twilio`;
+    const twilioAuthToken = process.env.TWILIO_AUTH_TOKEN ?? '';
+    if (signature && twilioAuthToken) {
+      const isValid = twilio.validateRequest(
+        twilioAuthToken,
+        signature,
+        url,
+        Object.fromEntries(params)
+      );
+      if (!isValid) {
+        return NextResponse.json({ error: 'Invalid signature' }, { status: 403 });
+      }
+    }
+
+    const fromNumber = params.get('From') ?? ''; // e.g., 'whatsapp:+1234567890'
+    const message = (params.get('Body') ?? '').toLowerCase().trim();
 
     if (!fromNumber || !message) {
       return new Response('Invalid request', { status: 400 });

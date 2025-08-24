@@ -29,19 +29,15 @@ export async function createEmbedding(text: string): Promise<number[]> {
  * @param articles An array of top-ranked articles.
  * @returns A promise that resolves to a string summary.
  */
-export async function summarizeArticlesForDigest(articles: Array<{ title: string }>): Promise<string> {
-  const articleTitles = articles.map((article, index) => `${index + 1}. ${article.title}`).join('\n');
-  const prompt = `You are a helpful news assistant. Summarize the following list of news headlines into a concise, engaging paragraph for a daily WhatsApp digest. Mention the most important topics covered.\n\nHeadlines:\n${articleTitles}`;
-
-  try {
-    const response = await openai.chat.completions.create({
-      model: "gpt-4o",
-      messages: [{ role: "user", content: prompt }],
-      temperature: 0.5,
-    });
-    return response.choices[0].message.content ?? "No summary available.";
-  } catch (error) {
-    console.error("Error summarizing articles:", error);
-    throw new Error("Failed to summarize articles with OpenAI.");
-  }
+export async function summarizeArticlesForDigest(
+  items: Array<{ title: string }>
+): Promise<string> {
+  const titles = items.map((a, i) => `${i + 1}. ${a.title}`).join('\n');
+  const prompt = `Write exactly TWO sentences summarizing the key themes across these headlines. Be clear, factual, and neutral. Do not exceed two sentences.\n\n${titles}`;
+  const res = await openai.chat.completions.create({
+    model: 'gpt-4o',
+    messages: [{ role: 'user', content: prompt }],
+    temperature: 0.3,
+  });
+  return res.choices[0].message.content ?? '';
 }
