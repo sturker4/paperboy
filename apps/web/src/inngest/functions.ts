@@ -62,7 +62,7 @@ function inWindowNow(userTz: string, sendHourLocal: number, windowMinutes = 10) 
 // JOB 2: Send digests per user, gated by timezone window
 export const generateUserDigests = inngest.createFunction(
   { id: 'generate-user-digests' },
-  { cron: '*/3 * * *' }, // check every 5 minutes; window gating prevents duplicates
+  { cron: '*/3 * * *' }, // check every 3 hours; window gating prevents duplicates
   async ({ step }) => {
     const allUsers = await step.run("fetch-all-users", () => db.select().from(users));
 

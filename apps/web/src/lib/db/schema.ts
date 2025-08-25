@@ -10,9 +10,13 @@ import {
 } from 'drizzle-orm/pg-core';
 
 // existing vector1536 definition
-const vector1536 = customType<{ data: number[] }>({
+// Ensure pgvector receives bracketed representation: [v1,v2,...]
+const vector1536 = customType<{ data: number[]; driverData: string }>({
   dataType() {
     return 'vector(1536)';
+  },
+  toDriver(value) {
+    return `[${value.join(',')}]`;
   },
 });
 
