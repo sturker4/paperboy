@@ -25,7 +25,7 @@ export const ingestContent = inngest.createFunction(
   async ({ step }) => {
     const processedArticles = await step.run("run-ingestion-pipeline", async (): Promise<IngestArticle[]> => {
       // Ask the ingestion package to return articles instead of writing to disk
-      return await ingestOnce({ maxItems: 200, saveToFile: false });
+      return await ingestOnce({ maxItems: 10, saveToFile: false });
     });
 
     if (processedArticles.length > 0) {
