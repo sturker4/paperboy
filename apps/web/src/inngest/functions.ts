@@ -99,8 +99,10 @@ export const generateUserDigests = inngest.createFunction(
 
         // 3) Rank and take top 5
         const textById = new Map(recent.map((a) => [a.id, a.text] as const));
+        const vec = user.profileVector ?? new Array(1536).fill(0);
         const rankedItems = rankFromArticles(recent, {
-          base_vector: user.profileVector ?? new Array(1536).fill(0),
+          base_vector: vec,
+          vector: vec,
           context: {},
           v_plus: [],
           v_minus: [],
