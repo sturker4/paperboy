@@ -9,14 +9,28 @@ import {
   boolean,
 } from 'drizzle-orm/pg-core';
 
-// existing vector1536 definition
-// Ensure pgvector receives bracketed representation: [v1,v2,...]
-const vector1536 = customType<{ data: number[]; driverData: string }>({
+// pgvector helper for 1536-d vectors
+// - Serializes JS number[] to bracketed form "[v1,v2,...]" for pgvector
+// - Parses driver string output back to number[]; returns null if column is NULL
+const vector1536 = customType<{ data: number[] | null; driverData: string | null }>({
   dataType() {
     return 'vector(1536)';
   },
   toDriver(value) {
+    // Accept null to store SQL NULL
+    if (value == null) return null;
     return `[${value.join(',')}]`;
+  },
+  fromDriver(value) {
+    if (value == null) return null;
+    // pgvector may return bracket or parenthesis form depending on version
+    // Normalize by stripping [] or () and splitting by comma
+    const trimmed = value.trim().replace(/^\[|^\(|\]$|\)$/g, '');
+    if (!trimmed) return [];
+    return trimmed
+      .split(',')
+      .map((s) => Number.parseFloat(s.trim()))
+      .filter((n) => Number.isFinite(n));
   },
 });
 

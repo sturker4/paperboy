@@ -10,12 +10,20 @@ import { createId } from '@paralleldrive/cuid2';
 import { createRedirectLink } from '@/lib/ctr';
 import { subDays, isSameDay } from 'date-fns';
 
+// Embedding dimension constant for pgvector(1536)
+const EMBEDDING_DIMS = 1536;
+
 function coerceVector(input: unknown): number[] {
   if (Array.isArray(input)) return input as number[];
   if (typeof input === 'string' && input.startsWith('[')) {
     try { return JSON.parse(input) as number[]; } catch { return []; }
   }
   return [];
+}
+
+// Guard to ensure we only write valid vectors; otherwise write NULL
+function isValidEmbedding(v: unknown): v is number[] {
+  return Array.isArray(v) && v.length === EMBEDDING_DIMS;
 }
 
 // JOB 1: Fetch news every hour
@@ -37,7 +45,8 @@ export const ingestContent = inngest.createFunction(
           title: article.title,
           textContent: article.text,
           publishedAt: article.publishedAt ? new Date(article.publishedAt) : null,
-          embedding: Array.isArray(article.embedding) ? article.embedding : [],
+          // Only write valid 1536-d vectors; otherwise NULL to satisfy pgvector(1536)
+          embedding: isValidEmbedding(article.embedding) ? article.embedding : null,
         }));
         // Upsert by URL so existing rows gain fresh embedding/text
         await db
@@ -81,7 +90,7 @@ function inWindowNow(userTz: string, sendHourLocal: number, windowMinutes = 10) 
 // JOB 2: Send digests per user, gated by timezone window
 export const generateUserDigests = inngest.createFunction(
   { id: 'generate-user-digests' },
-  { cron: '*/3 * * *' }, // check every 3 hours; window gating prevents duplicates
+  { cron: '0 */3 * * *' }, // check every 3 hours; window gating prevents duplicates
   async ({ step }) => {
     const allUsers = await step.run("fetch-all-users", () => db.select().from(users));
 
@@ -141,10 +150,17 @@ export const generateUserDigests = inngest.createFunction(
             url: item.url,
           });
 
-          const summary = await summarizeArticlesForDigest({
-            title: item.title,
-            text: textById.get(item.id),
-          });
+          // Ensure CTR links are created even if summarization API fails
+          let summary = '';
+          try {
+            summary = await summarizeArticlesForDigest({
+              title: item.title,
+              text: textById.get(item.id),
+            });
+          } catch {
+            // Minimal fallback to avoid failing the entire digest
+            summary = 'Summary unavailable.';
+          }
 
           lines.push(`${idx}) ${item.title}\n— ${summary}\n${link}`);
           idx++;
