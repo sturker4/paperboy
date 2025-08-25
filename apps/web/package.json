@@ -7,12 +7,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    
     "db:push": "dotenv -e .env.local -- drizzle-kit push"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.1",
     "@paralleldrive/cuid2": "^2.2.2",
+    "date-fns": "^4.1.0",
     "drizzle-orm": "^0.44.4",
     "inngest": "^3.40.1",
     "news-ingestion-package": "workspace:*",
