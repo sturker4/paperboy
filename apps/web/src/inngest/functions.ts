@@ -5,10 +5,18 @@ import { db } from '@/lib/db';
 import { articles, users } from '@/lib/db/schema';
 import { sendWhatsAppMessage } from '@/lib/twilio';
 import { summarizeArticlesForDigest } from '@/lib/openai';
-import { gte, eq } from 'drizzle-orm';
+import { sql, gte, eq } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { createRedirectLink } from '@/lib/ctr';
 import { subDays, isSameDay } from 'date-fns';
+
+function coerceVector(input: unknown): number[] {
+  if (Array.isArray(input)) return input as number[];
+  if (typeof input === 'string' && input.startsWith('[')) {
+    try { return JSON.parse(input) as number[]; } catch { return []; }
+  }
+  return [];
+}
 
 // JOB 1: Fetch news every hour
 export const ingestContent = inngest.createFunction(
@@ -22,18 +30,29 @@ export const ingestContent = inngest.createFunction(
 
     if (processedArticles.length > 0) {
       await step.run("save-articles-to-db", async () => {
-        const valuesToInsert = processedArticles.map((article) => {
-          return {
-            id: createId(),
-            url: article.url,
-            publisher: article.publisher,
-            title: article.title,
-            textContent: article.text,
-            publishedAt: article.publishedAt ? new Date(article.publishedAt) : null,
-          };
-        });
-        // Insert new articles, do nothing if URL conflict
-        await db.insert(articles).values(valuesToInsert).onConflictDoNothing({ target: articles.url });
+        const valuesToInsert = processedArticles.map((article) => ({
+          id: createId(),
+          url: article.url,
+          publisher: article.publisher,
+          title: article.title,
+          textContent: article.text,
+          publishedAt: article.publishedAt ? new Date(article.publishedAt) : null,
+          embedding: Array.isArray(article.embedding) ? article.embedding : [],
+        }));
+        // Upsert by URL so existing rows gain fresh embedding/text
+        await db
+          .insert(articles)
+          .values(valuesToInsert)
+          .onConflictDoUpdate({
+            target: articles.url,
+            set: {
+              publisher: sql`excluded.publisher`,
+              title: sql`excluded.title`,
+              textContent: sql`excluded.text_content`,
+              publishedAt: sql`excluded.published_at`,
+              embedding: sql`excluded.embedding`,
+            },
+          });
       });
     }
     return { message: `Ingested ${processedArticles.length} articles.` };
@@ -94,13 +113,14 @@ export const generateUserDigests = inngest.createFunction(
           publishedAt: row.publishedAt ? row.publishedAt.toISOString() : undefined,
           title: row.title,
           text: row.textContent,
-          embedding: (row.embedding as unknown as number[]) || [],
+          embedding: coerceVector(row.embedding),
         }));
 
-        // 3) Rank and take top 5
+        // 3) Rank and take top 5 (filter out items missing embeddings)
         const textById = new Map(recent.map((a) => [a.id, a.text] as const));
-        const vec = user.profileVector ?? new Array(1536).fill(0);
-        const rankedItems = rankFromArticles(recent, {
+        const vec = coerceVector(user.profileVector) ?? new Array(1536).fill(0);
+        const itemsForRanking = recent.filter((a) => Array.isArray(a.embedding) && a.embedding.length > 0);
+        const rankedItems = rankFromArticles(itemsForRanking, {
           base_vector: vec,
           vector: vec,
           context: {},
