@@ -157,9 +157,12 @@ export const generateUserDigests = inngest.createFunction(
           return out;
         }
 
-        // 4) Per-article redirect link and summary (two sentences each)
-        const lines: string[] = [];
-        let idx = 1;
+        // 4) Build up to 6 WhatsApp messages: 1 greeting + 5 articles
+        // Each article message: title \n summary (2 sentences) \n CTR link
+        const messages: string[] = [];
+        const greeting = 'Good morning, this is your Paperboy! Here is your daily digest:';
+        messages.push(greeting);
+
         for (const item of rankedItems) {
           const link = await createRedirectLink({
             userId: user.id,
@@ -179,18 +182,35 @@ export const generateUserDigests = inngest.createFunction(
             summary = 'Summary unavailable.';
           }
 
-          lines.push(`${idx}) ${item.title}\n— ${summary}\n${link}`);
-          idx++;
+          // Trim message to <= 1600 characters while preserving title and link
+          const title = item.title?.slice(0, 300) || '';
+          const buildMessage = (s: string) => `${title}\n${s}\n${link}`;
+          let msg = buildMessage(summary);
+          if (msg.length > 1600) {
+            const budget = 1600 - (title.length + link.length + 2); // 2 newlines
+            const safe = Math.max(0, budget - 3);
+            const trimmed = summary.slice(0, safe).trimEnd() + '...';
+            msg = buildMessage(trimmed);
+          }
+          messages.push(msg);
         }
 
-        // 5) Compose message and send
-        const greeting = `Good morning! This is your Paperboy, and here is your daily digest:`;
-        const message = `${greeting}\n\n${lines.join('\n\n')}`;
-        await sendWhatsAppMessage(user.whatsappNumber, message);
+        // 5) Send messages sequentially; mark sent only if all succeed
+        try {
+          for (let i = 0; i < messages.length; i++) {
+            await sendWhatsAppMessage(user.whatsappNumber, messages[i]);
+            console.log(`[digest] sent part ${i + 1}/${messages.length} len=${messages[i].length} user=${user.id}`);
+          }
+        } catch (err) {
+          console.error('[digest] send error', err);
+          const out = { status: 'partial_fail', userId: user.id, attempted: messages.length } as const;
+          return out;
+        }
+
         // 6) Mark sent (update before returning)
         await db.update(users).set({ lastDigestAt: new Date() }).where(eq(users.id, user.id));
-        const out = { status: 'sent', userId: user.id, items: rankedItems.length } as const;
-        console.log(`[digest] sent user=${user.id} items=${rankedItems.length}`);
+        const out = { status: 'sent', userId: user.id, items: rankedItems.length, sentMessages: messages.length } as const;
+        console.log(`[digest] sent user=${user.id} items=${rankedItems.length} messages=${messages.length}`);
         return out;
       });
     }
