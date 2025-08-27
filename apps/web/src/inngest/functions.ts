@@ -96,19 +96,28 @@ export const generateUserDigests = inngest.createFunction(
 
     for (const user of allUsers) {
       await step.run(`process-digest-for-${user.id}`, async () => {
+        console.log(`[digest] evaluating user=${user.id}`);
         // 1) Time window gating and daily once-only constraint
         if (!user.timezone || user.sendHourLocal == null) {
-          console.log(`[digest] skip user=${user.id}: missing timezone or sendHourLocal`);
-          return;
+          const out = { status: 'skipped', reason: 'missing_timezone_or_send_hour', userId: user.id } as const;
+          console.log(`[digest] ${out.reason} user=${user.id}`);
+          return out;
         }
         if (user.lastDigestAt && isSameDay(new Date(user.lastDigestAt), new Date())) {
           const lda = user.lastDigestAt ? new Date(user.lastDigestAt as unknown as string).toISOString() : 'null';
-          console.log(`[digest] skip user=${user.id}: already sent today (lastDigestAt=${lda})`);
-          return;
+          const out = { status: 'skipped', reason: 'already_sent_today', userId: user.id, lastDigestAt: lda } as const;
+          console.log(`[digest] ${out.reason} user=${user.id} lastDigestAt=${lda}`);
+          return out;
         }
         if (!inWindowNow(user.timezone, user.sendHourLocal, 10)) {
-          console.log(`[digest] skip user=${user.id}: outside window (tz=${user.timezone}, sendHourLocal=${user.sendHourLocal})`);
-          return;
+          // Compute current minutes in user's timezone for visibility
+          const parts = new Intl.DateTimeFormat('en-US', { timeZone: user.timezone, hour12: false, hour: '2-digit', minute: '2-digit' }).formatToParts(new Date());
+          const hh = Number(parts.find(p => p.type === 'hour')?.value ?? '0');
+          const mm = Number(parts.find(p => p.type === 'minute')?.value ?? '0');
+          const nowLocalMins = hh * 60 + mm;
+          const out = { status: 'skipped', reason: 'outside_window', userId: user.id, timezone: user.timezone, sendHourLocal: user.sendHourLocal, nowLocalMins } as const;
+          console.log(`[digest] ${out.reason} user=${user.id} tz=${user.timezone} sendHourLocal=${user.sendHourLocal} nowLocalMins=${nowLocalMins}`);
+          return out;
         }
 
         // 2) Fetch recent articles (≤ 10 days)
@@ -143,8 +152,9 @@ export const generateUserDigests = inngest.createFunction(
         } as unknown as UserState).slice(0, 5);
 
         if (rankedItems.length === 0) {
-          console.log(`[digest] skip user=${user.id}: no rankable items (recent=${recent.length})`);
-          return;
+          const out = { status: 'skipped', reason: 'no_rankable_items', userId: user.id, recent: recent.length } as const;
+          console.log(`[digest] ${out.reason} user=${user.id} recent=${recent.length}`);
+          return out;
         }
 
         // 4) Per-article redirect link and summary (two sentences each)
@@ -177,10 +187,11 @@ export const generateUserDigests = inngest.createFunction(
         const greeting = `Good morning! This is your Paperboy, and here is your daily digest:`;
         const message = `${greeting}\n\n${lines.join('\n\n')}`;
         await sendWhatsAppMessage(user.whatsappNumber, message);
-        console.log(`[digest] sent user=${user.id} items=${rankedItems.length}`);
-
-        // 6) Mark sent
+        // 6) Mark sent (update before returning)
         await db.update(users).set({ lastDigestAt: new Date() }).where(eq(users.id, user.id));
+        const out = { status: 'sent', userId: user.id, items: rankedItems.length } as const;
+        console.log(`[digest] sent user=${user.id} items=${rankedItems.length}`);
+        return out;
       });
     }
     return { message: `Processed ${allUsers.length} users for digests.` };
