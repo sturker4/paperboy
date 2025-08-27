@@ -98,12 +98,16 @@ export const generateUserDigests = inngest.createFunction(
       await step.run(`process-digest-for-${user.id}`, async () => {
         // 1) Time window gating and daily once-only constraint
         if (!user.timezone || user.sendHourLocal == null) {
+          console.log(`[digest] skip user=${user.id}: missing timezone or sendHourLocal`);
           return;
         }
         if (user.lastDigestAt && isSameDay(new Date(user.lastDigestAt), new Date())) {
+          const lda = user.lastDigestAt ? new Date(user.lastDigestAt as unknown as string).toISOString() : 'null';
+          console.log(`[digest] skip user=${user.id}: already sent today (lastDigestAt=${lda})`);
           return;
         }
         if (!inWindowNow(user.timezone, user.sendHourLocal, 10)) {
+          console.log(`[digest] skip user=${user.id}: outside window (tz=${user.timezone}, sendHourLocal=${user.sendHourLocal})`);
           return;
         }
 
@@ -138,7 +142,10 @@ export const generateUserDigests = inngest.createFunction(
           blockedIds: [],
         } as unknown as UserState).slice(0, 5);
 
-        if (rankedItems.length === 0) return;
+        if (rankedItems.length === 0) {
+          console.log(`[digest] skip user=${user.id}: no rankable items (recent=${recent.length})`);
+          return;
+        }
 
         // 4) Per-article redirect link and summary (two sentences each)
         const lines: string[] = [];
@@ -170,6 +177,7 @@ export const generateUserDigests = inngest.createFunction(
         const greeting = `Good morning! This is your Paperboy, and here is your daily digest:`;
         const message = `${greeting}\n\n${lines.join('\n\n')}`;
         await sendWhatsAppMessage(user.whatsappNumber, message);
+        console.log(`[digest] sent user=${user.id} items=${rankedItems.length}`);
 
         // 6) Mark sent
         await db.update(users).set({ lastDigestAt: new Date() }).where(eq(users.id, user.id));
