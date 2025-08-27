@@ -33,7 +33,7 @@ export const ingestContent = inngest.createFunction(
   async ({ step }) => {
     const processedArticles = await step.run("run-ingestion-pipeline", async (): Promise<IngestArticle[]> => {
       // Ask the ingestion package to return articles instead of writing to disk
-      return await ingestOnce({ maxItems: 10, saveToFile: false });
+      return await ingestOnce({ maxItems: 50, saveToFile: false });
     });
 
     if (processedArticles.length > 0) {
@@ -90,7 +90,7 @@ function inWindowNow(userTz: string, sendHourLocal: number, windowMinutes = 10) 
 // JOB 2: Send digests per user, gated by timezone window
 export const generateUserDigests = inngest.createFunction(
   { id: 'generate-user-digests' },
-  { cron: '0 */3 * * *' }, // check every 3 hours; window gating prevents duplicates
+  { cron: '*/10 * * * *' }, // check every 10 minutes; window gating prevents duplicates
   async ({ step }) => {
     const allUsers = await step.run("fetch-all-users", () => db.select().from(users));
 
