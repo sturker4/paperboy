@@ -45,6 +45,7 @@ export const users = pgTable('users', {
   timezone: text('timezone'),
   sendHourLocal: integer('send_hour_local'),
   lastDigestAt: timestamp('last_digest_at'),
+  isActive: boolean('is_active').default(true).notNull(),
 });
 
 // ARTICLES TABLE (unchanged)

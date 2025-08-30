@@ -53,4 +53,26 @@ export function dislike(user: UserState, itemId: string, itemVector: number[]): 
   return next;
 }
 
+/**
+ * Softly nudge the user's vector toward the article on a click.
+ * `weight` controls how strong the click signal is; default 0.3.
+ */
+export function click(
+  user: UserState,
+  itemVector: number[],
+  weight = 0.3
+): UserState {
+  // Scale the article vector
+  const scaled = itemVector.map((v) => v * weight);
 
+  // Ensure v_plus exists
+  const v_plus_old = Array.isArray(user.v_plus) ? user.v_plus : [];
+  const v_plus = [...v_plus_old, scaled].slice(-3);
+
+  const next: UserState = {
+    ...user,
+    v_plus,
+    vector: recomputeUserVector({ ...user, v_plus }),
+  };
+  return next;
+}
