@@ -62,7 +62,7 @@ export async function POST(request: Request) {
     const user = userRows[0];
 
     // STOP → unsubscribe
-    if (msgLower === 'unsubscribe') {
+    if (msgLower === 'stop') {
       //await db.update(users).set({ isActive: false }).where(eq(users.id, user.id));
       // (above line is intentionally explicit to communicate intent; use { isActive: false } )
       await db.update(users).set({ isActive: false }).where(eq(users.id, user.id));
