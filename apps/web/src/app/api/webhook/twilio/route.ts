@@ -147,25 +147,15 @@ export async function POST(request: Request) {
       try { const host = new URL(u.startsWith('http') ? u : `https://${u}`).host.toLowerCase(); return host.replace(/^www\./, ''); } catch { return ''; }
     }).filter(Boolean)));
 
-    // Compute which fields are already filled
-    const isFilled = {
-      occupation: !!data.occupation,
-      interests: Array.isArray(data.interests) && data.interests.length > 0,
-      hobbies: Array.isArray(data.hobbies) && data.hobbies.length > 0,
-      websites: Array.isArray(data.websites) && data.websites.length > 0,
-      creators: Array.isArray(data.creators) && data.creators.length > 0,
-      city: !!data.city,
-      sendHourLocal: typeof user.sendHourLocal === 'number',
-    } as const;
-
-    const nextStep = (): string | null => {
-      if (!isFilled.occupation) return 'occupation';
-      if (!isFilled.interests) return 'interests';
-      if (!isFilled.hobbies) return 'hobbies';
-      if (!isFilled.websites) return 'websites';
-      if (!isFilled.creators) return 'creators';
-      if (!isFilled.city) return 'city';
-      if (!isFilled.sendHourLocal) return 'time';
+    // Determine the next question dynamically from CURRENT data (no stale snapshot)
+    const computeNextStep = (): OnboardingStep | null => {
+      if (!data.occupation) return 'occupation';
+      if (!Array.isArray(data.interests) || data.interests.length === 0) return 'interests';
+      if (!Array.isArray(data.hobbies) || data.hobbies.length === 0) return 'hobbies';
+      if (!Array.isArray(data.websites) || data.websites.length === 0) return 'websites';
+      if (!Array.isArray(data.creators) || data.creators.length === 0) return 'creators';
+      if (!data.city) return 'city';
+      if (typeof user.sendHourLocal !== 'number') return 'time';
       return null;
     };
 
@@ -207,7 +197,7 @@ export async function POST(request: Request) {
       await db.update(users).set({ onboardingData: data as unknown as object }).where(eq(users.id, user.id));
     }
 
-    const step = nextStep();
+    const step = computeNextStep();
     if (step === 'occupation') {
       data.onboardingStep = 'occupation';
       await db.update(users).set({ onboardingData: data as unknown as object }).where(eq(users.id, user.id));
