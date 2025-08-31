@@ -123,7 +123,9 @@ export async function POST(request: Request) {
 
     // ==== Onboarding via WhatsApp (linear flow) ====
     // We collect remaining OnboardingInput fields step-by-step and store progress in users.onboardingData.
-    const data = (user.onboardingData || {}) as OnboardingInput & { onboardingStep?: string; onboardingCompletedAt?: string };
+    type OnboardingStep = 'occupation' | 'interests' | 'hobbies' | 'websites' | 'creators' | 'city' | 'time';
+    type OnboardingData = OnboardingInput & { onboardingStep?: OnboardingStep; onboardingCompletedAt?: string };
+    const data = (user.onboardingData || {}) as OnboardingData;
 
     // Completion gate: if onboarding previously completed, skip the flow
     const completed = !!data.onboardingCompletedAt || (
@@ -168,7 +170,7 @@ export async function POST(request: Request) {
     };
 
     // If we were awaiting an answer, record it now
-    const awaiting = (data as any).onboardingStep as string | undefined;
+    const awaiting = data.onboardingStep as OnboardingStep | undefined;
     if (awaiting === 'occupation') {
       data.occupation = msg;
     } else if (awaiting === 'interests') {
@@ -202,43 +204,43 @@ export async function POST(request: Request) {
     }
 
     if (awaiting) {
-      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
+      await db.update(users).set({ onboardingData: data as unknown as object }).where(eq(users.id, user.id));
     }
 
     const step = nextStep();
     if (step === 'occupation') {
-      (data as any).onboardingStep = 'occupation';
-      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
+      data.onboardingStep = 'occupation';
+      await db.update(users).set({ onboardingData: data as unknown as object }).where(eq(users.id, user.id));
       return twiml(`Hey${data.firstName ? ' ' + data.firstName : ''}! Great to see you here! Let me ask you a few questions so I can tailor your digest. What is your current occupation?`);
     }
     if (step === 'interests') {
-      (data as any).onboardingStep = 'interests';
-      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
+      data.onboardingStep = 'interests';
+      await db.update(users).set({ onboardingData: data as unknown as object }).where(eq(users.id, user.id));
       return twiml('Great! Tell me some of your interests (comma separated).');
     }
     if (step === 'hobbies') {
-      (data as any).onboardingStep = 'hobbies';
-      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
+      data.onboardingStep = 'hobbies';
+      await db.update(users).set({ onboardingData: data as unknown as object }).where(eq(users.id, user.id));
       return twiml('Interesting. What about your hobbies? (comma separated)');
     }
     if (step === 'websites') {
-      (data as any).onboardingStep = 'websites';
-      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
+      data.onboardingStep = 'websites';
+      await db.update(users).set({ onboardingData: data as unknown as object }).where(eq(users.id, user.id));
       return twiml('Nice! Any favorite news websites or domains? (comma separated, e.g., nytimes.com, ft.com)');
     }
     if (step === 'creators') {
-      (data as any).onboardingStep = 'creators';
-      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
+      data.onboardingStep = 'creators';
+      await db.update(users).set({ onboardingData: data as unknown as object }).where(eq(users.id, user.id));
       return twiml('Awesome. Any favorite authors or podcasters? (comma separated)');
     }
     if (step === 'city') {
-      (data as any).onboardingStep = 'city';
-      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
+      data.onboardingStep = 'city';
+      await db.update(users).set({ onboardingData: data as unknown as object }).where(eq(users.id, user.id));
       return twiml('Got it. What city are you in?');
     }
     if (step === 'time') {
-      (data as any).onboardingStep = 'time';
-      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
+      data.onboardingStep = 'time';
+      await db.update(users).set({ onboardingData: data as unknown as object }).where(eq(users.id, user.id));
       return twiml('Finally, what time should I send your daily digest? Reply like: time 7:30am');
     }
 
@@ -252,10 +254,10 @@ export async function POST(request: Request) {
         console.error('Embedding error on finalize:', e);
       }
     }
-    if ((data as any).onboardingStep) {
-      (data as any).onboardingStep = undefined;
-      (data as any).onboardingCompletedAt = new Date().toISOString();
-      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
+    if (data.onboardingStep) {
+      data.onboardingStep = undefined;
+      data.onboardingCompletedAt = new Date().toISOString();
+      await db.update(users).set({ onboardingData: data as unknown as object }).where(eq(users.id, user.id));
     }
 
     // Help text (fallback)

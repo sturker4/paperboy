@@ -3,8 +3,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { db } from '@/lib/db';
 import { users } from '@/lib/db/schema';
 import { sendWhatsAppMessage } from '@/lib/twilio';
-import { createEmbedding } from '@/lib/openai';
-import { l2Normalize, type OnboardingInput } from 'paperboy-personalization';
+import { type OnboardingInput } from 'paperboy-personalization';
 import { userSources, userCreators } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
 
@@ -75,9 +74,11 @@ export async function POST(request: Request) {
 
     // 4. Kick off WhatsApp onboarding: ask first question and set onboardingStep
     try {
-      const data = (user.onboardingData || {}) as OnboardingInput & { onboardingStep?: string };
-      (data as any).onboardingStep = 'occupation';
-      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
+      type OnboardingStep = 'occupation' | 'interests' | 'hobbies' | 'websites' | 'creators' | 'city' | 'time';
+      type OnboardingData = OnboardingInput & { onboardingStep?: OnboardingStep; onboardingCompletedAt?: string };
+      const data = (user.onboardingData || {}) as OnboardingData;
+      data.onboardingStep = 'occupation';
+      await db.update(users).set({ onboardingData: data as unknown as object }).where(eq(users.id, user.id));
 
       const firstName = data.firstName || '';
       const greet = `Hey${firstName ? ' ' + firstName : ''}! Great to see you here! Let me ask you a few questions so I can tailor your digest. What is your current occupation?`;
