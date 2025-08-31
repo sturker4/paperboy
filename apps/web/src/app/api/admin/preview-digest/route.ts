@@ -3,7 +3,7 @@ import { db } from '@/lib/db';
 import { users, articles } from '@/lib/db/schema';
 import { eq, gte } from 'drizzle-orm';
 import { subDays } from 'date-fns';
-import { rankFromArticles, type Article as PersonalizationArticle, type UserState, type ContentItem } from 'paperboy-personalization';
+import { rankFromArticles, type Article as PersonalizationArticle, type UserState, type ContentItem, type UserPreferences } from 'paperboy-personalization';
 
 export const runtime = 'nodejs';
 
@@ -19,15 +19,15 @@ export async function GET(request: Request) {
   const tenDaysAgo = subDays(new Date(), 10);
   const recent = await db.select().from(articles).where(gte(articles.publishedAt, tenDaysAgo));
 
+  const toDomain = (u: string): string | undefined => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return undefined; } };
   const items: PersonalizationArticle[] = recent.map((row) => ({
     id: row.id,
-    url: row.url,
-    publisher: row.publisher ?? undefined,
-    publishedAt: row.publishedAt ? row.publishedAt.toISOString() : undefined,
     title: row.title,
-    text: row.textContent,
+    url: row.url,
+    publishedAt: row.publishedAt ?? new Date(),
+    domain: toDomain(row.url),
     embedding: (row.embedding as unknown as number[]) || [],
-  }));
+  } as PersonalizationArticle));
 
   const vec = user.profileVector ?? new Array(1536).fill(0);
   const ranked = rankFromArticles(items, {
@@ -36,7 +36,7 @@ export async function GET(request: Request) {
     context: {},
     v_plus: [],
     v_minus: [],
-  } as unknown as UserState).slice(0, 5);
+  } as unknown as UserState, undefined as unknown as UserPreferences).slice(0, 5);
 
   const payload = {
     userId,
