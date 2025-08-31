@@ -11,14 +11,15 @@ const client = twilio(accountSid, authToken);
  * @param body The text of the message to send.
  * @returns A promise that resolves when the message is sent.
  */
-export async function sendWhatsAppMessage(to: string, body: string): Promise<void> {
+export async function sendWhatsAppMessage(to: string, body: string): Promise<{ sid: string }> {
   try {
-    await client.messages.create({
-      from: `whatsapp:${process.env.TWILIO_PHONE_NUMBER}`, // Your Twilio WhatsApp number
+    const res = await client.messages.create({
+      from: `whatsapp:${process.env.TWILIO_PHONE_NUMBER}`,
       to,
       body,
     });
-    console.log(`WhatsApp message sent to ${to}`);
+    console.log(`WhatsApp message sent to ${to} sid=${res.sid}`);
+    return { sid: res.sid };
   } catch (error) {
     console.error("Error sending WhatsApp message:", error);
     throw new Error("Failed to send message via Twilio.");

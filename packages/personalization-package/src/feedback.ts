@@ -41,6 +41,14 @@ export function like(user: UserState, itemVector: number[]): UserState {
   return next;
 }
 
+// Strong-like helper: boosts the user's vector strongly toward the item's embedding.
+// Reuses existing like() mechanics by scaling the item vector by a weight.
+// Default weight = 1.0 for a stronger pull than normal clicks.
+export function strongLike(user: UserState, itemVector: number[], weight = 0.9): UserState {
+  const scaled = itemVector.map((v) => v * weight);
+  return like(user, scaled);
+}
+
 export function dislike(user: UserState, itemId: string, itemVector: number[]): UserState {
   const v_minus = [...user.v_minus, itemVector].slice(-3);
   const blockedIds = Array.from(new Set([...(user.blockedIds || []), itemId])).slice(-20);

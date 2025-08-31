@@ -1,7 +1,8 @@
 // apps/web/src/app/api/webhook/twilio/route.ts
 import { db } from '@/lib/db';
-import { users } from '@/lib/db/schema';
+import { users, digestMessages, articles } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
+import { strongLike } from 'paperboy-personalization';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -89,13 +90,33 @@ export async function POST(request: Request) {
       return twiml(`Okay! I’ll send your digest around ${hh}:${mm}.`);
     }
 
-    // (Optional) Reply-based like detection (no vector updates yet):
-    // If the user replied “like” to a specific article message, Twilio includes reply context.
-    // We ACK it now; you can wire up strong-like once you adopt per-article sends & store message SIDs.
+    function isSingleLikeEmoji(s: string) {
+      const trimmed = s.trim();
+      const set = new Set(['👍', '❤️', '❤', '♥️', '♥']);
+      return set.has(trimmed);
+    }
+
+    // Reply-based strong-like on single like emoji
     const repliedSid = params.get('OriginalRepliedMessageSid');
-    if (repliedSid && msgLower === 'like') {
-      // TODO (later): lookup repliedSid in your digest_messages table → find article → strong-like update
-      return twiml('Got it — noted as “liked”. We’ll use this signal soon.');
+    if (repliedSid && isSingleLikeEmoji(msg)) {
+      const dm = await db.select().from(digestMessages).where(eq(digestMessages.messageSid, repliedSid)).limit(1);
+      if (dm.length) {
+        const { userId, articleId } = dm[0];
+        const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+        const [a] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+        if (u && a && a.embedding) {
+          const current = (u.profileVector as unknown as number[]) ?? [];
+          const item = a.embedding as unknown as number[];
+          const next = strongLike({ base_vector: current, vector: current, context: {}, v_plus: [], v_minus: [] }, item);
+          if (Array.isArray(next?.vector)) {
+            await db.update(users).set({ profileVector: next.vector as unknown as number[] }).where(eq(users.id, userId));
+          }
+        }
+        return twiml('❤️ Noted! I’ll send you more like this.');
+      } else {
+        // No mapping found (likely too old due to retention). Ask for a recent like.
+        return twiml('Please like a more recent message so I can learn from it.');
+      }
     }
 
     // Help text (fallback)

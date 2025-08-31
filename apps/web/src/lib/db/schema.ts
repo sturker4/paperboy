@@ -96,3 +96,12 @@ export const articles = pgTable('articles', {
    name: text('name').notNull(),
    createdAt: timestamp('created_at').defaultNow().notNull(),
  });
+
+// DIGEST MESSAGES TABLE: map Twilio message SIDs to (user, article)
+export const digestMessages = pgTable('digest_messages', {
+  id: varchar('id', { length: 256 }).primaryKey(),
+  userId: varchar('user_id', { length: 256 }).notNull(),
+  articleId: varchar('article_id', { length: 256 }).notNull(),
+  messageSid: varchar('message_sid', { length: 64 }).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});

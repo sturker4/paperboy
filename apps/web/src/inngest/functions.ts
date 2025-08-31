@@ -2,7 +2,7 @@ import { inngest } from './client';
 import { ingestOnce, type Article as IngestArticle } from 'news-ingestion-package';
 import { rankFromArticles, type Article as PersonalizationArticle, type UserState } from 'paperboy-personalization';
 import { db } from '@/lib/db';
-import { articles, users, clickLinks } from '@/lib/db/schema';
+import { articles, users, clickLinks, digestMessages } from '@/lib/db/schema';
 import { sendWhatsAppMessage } from '@/lib/twilio';
 import { summarizeArticlesForDigest } from '@/lib/openai';
 import { sql, gte, eq, and } from 'drizzle-orm';
@@ -170,9 +170,9 @@ export const generateUserDigests = inngest.createFunction(
 
         // 4) Build up to 6 WhatsApp messages: 1 greeting + 5 articles
         // Each article message: title \n summary (2 sentences) \n CTR link
-        const messages: string[] = [];
         const greeting = 'Good morning, this is your Paperboy! Here is your daily digest:';
-        messages.push(greeting);
+        type ArticleMessage = { articleId: string; body: string };
+        const articleMessages: ArticleMessage[] = [];
 
         for (const item of rankedItems) {
           const link = await createRedirectLink({
@@ -203,28 +203,51 @@ export const generateUserDigests = inngest.createFunction(
             const trimmed = summary.slice(0, safe).trimEnd() + '...';
             msg = buildMessage(trimmed);
           }
-          messages.push(msg);
+          articleMessages.push({ articleId: item.id, body: msg });
         }
 
-        // 5) Send messages sequentially; mark sent only if all succeed
+        // 5) Send messages sequentially; record per-article Twilio SIDs; mark sent only if all succeed
         try {
-          for (let i = 0; i < messages.length; i++) {
-            await sendWhatsAppMessage(user.whatsappNumber, messages[i]);
-            console.log(`[digest] sent part ${i + 1}/${messages.length} len=${messages[i].length} user=${user.id}`);
+          // Send greeting
+          const greetRes = await sendWhatsAppMessage(user.whatsappNumber, greeting);
+          console.log(`[digest] sent greeting sid=${greetRes.sid} user=${user.id}`);
+          // Send each article message and store SID mapping
+          for (let i = 0; i < articleMessages.length; i++) {
+            const am = articleMessages[i];
+            const res = await sendWhatsAppMessage(user.whatsappNumber, am.body);
+            await db.insert(digestMessages).values({
+              id: createId(),
+              userId: user.id,
+              articleId: am.articleId,
+              messageSid: res.sid,
+            });
+            console.log(`[digest] sent article ${i + 1}/${articleMessages.length} sid=${res.sid} len=${am.body.length} user=${user.id}`);
           }
         } catch (err) {
           console.error('[digest] send error', err);
-          const out = { status: 'partial_fail', userId: user.id, attempted: messages.length } as const;
+          const out = { status: 'partial_fail', userId: user.id, attempted: 1 + articleMessages.length } as const;
           return out;
         }
 
         // 6) Mark sent (update before returning)
         await db.update(users).set({ lastDigestAt: new Date() }).where(eq(users.id, user.id));
-        const out = { status: 'sent', userId: user.id, items: rankedItems.length, sentMessages: messages.length } as const;
-        console.log(`[digest] sent user=${user.id} items=${rankedItems.length} messages=${messages.length}`);
+        const out = { status: 'sent', userId: user.id, items: rankedItems.length, sentMessages: 1 + articleMessages.length } as const;
+        console.log(`[digest] sent user=${user.id} items=${rankedItems.length} messages=${1 + articleMessages.length}`);
         return out;
       });
     }
     return { message: `Processed ${allUsers.length} users for digests.` };
   }
 ); 
+
+// JOB 3: Retention - clean up old digest_messages to keep table small and replies relevant
+export const cleanupOldDigestMessages = inngest.createFunction(
+  { id: 'cleanup-old-digest-messages' },
+  { cron: '0 3 * * *' }, // daily at 03:00 UTC
+  async () => {
+    const cutoff = subDays(new Date(), 14);
+    // Drizzle doesn't support DELETE with raw conditions easily; use sql tagged template
+    await db.execute(sql`DELETE FROM digest_messages WHERE created_at < ${cutoff}`);
+    return { message: 'Old digest_messages cleaned up' };
+  }
+);
