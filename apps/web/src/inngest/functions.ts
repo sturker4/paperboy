@@ -1,6 +1,6 @@
 import { inngest } from './client';
 import { ingestOnce, type Article as IngestArticle } from 'news-ingestion-package';
-import { rankFromArticles, type Article as PersonalizationArticle, type UserState } from 'paperboy-personalization';
+import { rankFromArticles, type Article as PersonalizationArticle, type UserState, type UserPreferences } from 'paperboy-personalization';
 import { db } from '@/lib/db';
 import { articles, users, clickLinks, digestMessages } from '@/lib/db/schema';
 import { sendWhatsAppMessage } from '@/lib/twilio';
@@ -135,24 +135,28 @@ export const generateUserDigests = inngest.createFunction(
           .where(and(eq(clickLinks.userId, user.id), gte(clickLinks.createdAt, thirtyDaysAgo)));
         const sentIds = new Set(sentRows.map(r => r.articleId));
 
-        // Normalize into the shape expected by ranker
+        // Normalize into the shape expected by ranker (new Article shape)
+        const toDomain = (u: string): string | undefined => {
+          try { return new URL(u).host.replace(/^www\./, ''); } catch { return undefined; }
+        };
         const recent: PersonalizationArticle[] = recentRows
           .filter((row) => !sentIds.has(row.id))
           .map((row) => ({
-          id: row.id,
-          url: row.url,
-          publisher: row.publisher ?? undefined,
-          publishedAt: row.publishedAt ? row.publishedAt.toISOString() : undefined,
-          title: row.title,
-          text: row.textContent,
-          embedding: coerceVector(row.embedding),
-        }));
+            id: row.id,
+            title: row.title,
+            url: row.url,
+            publishedAt: row.publishedAt ?? new Date(),
+            domain: toDomain(row.url),
+            embedding: coerceVector(row.embedding),
+          } as PersonalizationArticle));
         console.log(`[digest] user=${user.id} candidates=${recentRows.length} filteredSent=${sentRows.length} remaining=${recent.length}`);
 
         // 3) Rank and take top 5 (filter out items missing embeddings)
-        const textById = new Map(recent.map((a) => [a.id, a.text] as const));
+        const textById = new Map(recentRows.map((r) => [r.id, r.textContent] as const));
         const vec = coerceVector(user.profileVector) ?? new Array(1536).fill(0);
         const itemsForRanking = recent.filter((a) => Array.isArray(a.embedding) && a.embedding.length > 0);
+        // Build simple preferences from userSources/userCreators in the future.
+        const prefs: UserPreferences | undefined = undefined;
         const rankedItems = rankFromArticles(itemsForRanking, {
           base_vector: vec,
           vector: vec,
@@ -160,7 +164,7 @@ export const generateUserDigests = inngest.createFunction(
           v_plus: [],
           v_minus: [],
           blockedIds: [],
-        } as unknown as UserState).slice(0, 5);
+        } as unknown as UserState, prefs).slice(0, 5);
 
         if (rankedItems.length === 0) {
           const out = { status: 'skipped', reason: 'no_rankable_items', userId: user.id, recent: recent.length } as const;

@@ -1,8 +1,10 @@
 // apps/web/src/app/api/webhook/twilio/route.ts
 import { db } from '@/lib/db';
-import { users, digestMessages, articles } from '@/lib/db/schema';
+import { users, digestMessages, articles, userSources, userCreators } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
-import { strongLike } from 'paperboy-personalization';
+import { strongLike, type OnboardingInput, l2Normalize } from 'paperboy-personalization';
+import { createEmbedding } from '@/lib/openai';
+import { createId } from '@paralleldrive/cuid2';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -117,6 +119,143 @@ export async function POST(request: Request) {
         // No mapping found (likely too old due to retention). Ask for a recent like.
         return twiml('Please like a more recent message so I can learn from it.');
       }
+    }
+
+    // ==== Onboarding via WhatsApp (linear flow) ====
+    // We collect remaining OnboardingInput fields step-by-step and store progress in users.onboardingData.
+    const data = (user.onboardingData || {}) as OnboardingInput & { onboardingStep?: string; onboardingCompletedAt?: string };
+
+    // Completion gate: if onboarding previously completed, skip the flow
+    const completed = !!data.onboardingCompletedAt || (
+      user.profileVector && typeof user.sendHourLocal === 'number' &&
+      Array.isArray(data.interests) && data.interests.length > 0 &&
+      Array.isArray(data.hobbies) && data.hobbies.length > 0 &&
+      Array.isArray(data.websites) && data.websites.length > 0 &&
+      Array.isArray(data.creators) && data.creators.length > 0 &&
+      !!data.occupation && !!data.city
+    );
+    if (completed) {
+      // Fall through to help or future commands; onboarding should not run again
+      return twiml('You are all set! Reply LIKE 👍 on any story to teach me, or TIME HH:MM to adjust send time.');
+    }
+
+    // Helpers to parse lists and normalize domains
+    const parseList = (s: string): string[] => Array.from(new Set(s.split(/[\n,]+/).map(t => t.trim()).filter(Boolean)));
+    const toDomains = (xs: string[]): string[] => Array.from(new Set(xs.map((u) => {
+      try { const host = new URL(u.startsWith('http') ? u : `https://${u}`).host.toLowerCase(); return host.replace(/^www\./, ''); } catch { return ''; }
+    }).filter(Boolean)));
+
+    // Compute which fields are already filled
+    const isFilled = {
+      occupation: !!data.occupation,
+      interests: Array.isArray(data.interests) && data.interests.length > 0,
+      hobbies: Array.isArray(data.hobbies) && data.hobbies.length > 0,
+      websites: Array.isArray(data.websites) && data.websites.length > 0,
+      creators: Array.isArray(data.creators) && data.creators.length > 0,
+      city: !!data.city,
+      sendHourLocal: typeof user.sendHourLocal === 'number',
+    } as const;
+
+    const nextStep = (): string | null => {
+      if (!isFilled.occupation) return 'occupation';
+      if (!isFilled.interests) return 'interests';
+      if (!isFilled.hobbies) return 'hobbies';
+      if (!isFilled.websites) return 'websites';
+      if (!isFilled.creators) return 'creators';
+      if (!isFilled.city) return 'city';
+      if (!isFilled.sendHourLocal) return 'time';
+      return null;
+    };
+
+    // If we were awaiting an answer, record it now
+    const awaiting = (data as any).onboardingStep as string | undefined;
+    if (awaiting === 'occupation') {
+      data.occupation = msg;
+    } else if (awaiting === 'interests') {
+      data.interests = parseList(msg);
+    } else if (awaiting === 'hobbies') {
+      data.hobbies = parseList(msg);
+    } else if (awaiting === 'websites') {
+      const domains = toDomains(parseList(msg));
+      data.websites = domains;
+      if (domains.length) {
+        const existing = await db.select().from(userSources).where(eq(userSources.userId, user.id));
+        const have = new Set(existing.map(r => r.domain));
+        const toInsert = domains.filter(d => !have.has(d));
+        if (toInsert.length) {
+          await db.insert(userSources).values(toInsert.map(d => ({ id: createId(), userId: user.id, domain: d })));
+        }
+      }
+    } else if (awaiting === 'creators') {
+      const creators = parseList(msg);
+      data.creators = creators;
+      if (creators.length) {
+        const existing = await db.select().from(userCreators).where(eq(userCreators.userId, user.id));
+        const have = new Set(existing.map(r => r.name));
+        const toInsert = creators.filter(n => !have.has(n));
+        if (toInsert.length) {
+          await db.insert(userCreators).values(toInsert.map(n => ({ id: createId(), userId: user.id, name: n })));
+        }
+      }
+    } else if (awaiting === 'city') {
+      data.city = msg;
+    }
+
+    if (awaiting) {
+      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
+    }
+
+    const step = nextStep();
+    if (step === 'occupation') {
+      (data as any).onboardingStep = 'occupation';
+      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
+      return twiml(`Hey${data.firstName ? ' ' + data.firstName : ''}! Great to see you here! Let me ask you a few questions so I can tailor your digest. What is your current occupation?`);
+    }
+    if (step === 'interests') {
+      (data as any).onboardingStep = 'interests';
+      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
+      return twiml('Great! Tell me some of your interests (comma separated).');
+    }
+    if (step === 'hobbies') {
+      (data as any).onboardingStep = 'hobbies';
+      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
+      return twiml('Interesting. What about your hobbies? (comma separated)');
+    }
+    if (step === 'websites') {
+      (data as any).onboardingStep = 'websites';
+      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
+      return twiml('Nice! Any favorite news websites or domains? (comma separated, e.g., nytimes.com, ft.com)');
+    }
+    if (step === 'creators') {
+      (data as any).onboardingStep = 'creators';
+      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
+      return twiml('Awesome. Any favorite authors or podcasters? (comma separated)');
+    }
+    if (step === 'city') {
+      (data as any).onboardingStep = 'city';
+      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
+      return twiml('Got it. What city are you in?');
+    }
+    if (step === 'time') {
+      (data as any).onboardingStep = 'time';
+      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
+      return twiml('Finally, what time should I send your daily digest? Reply like: time 7:30am');
+    }
+
+    // Finalize: embed interests if profile vector missing and interests provided
+    if (Array.isArray(data.interests) && data.interests.length > 0 && !user.profileVector) {
+      try {
+        const embedding = await createEmbedding(data.interests.join(', '));
+        const vec = l2Normalize(embedding);
+        await db.update(users).set({ profileVector: vec }).where(eq(users.id, user.id));
+      } catch (e) {
+        console.error('Embedding error on finalize:', e);
+      }
+    }
+    if ((data as any).onboardingStep) {
+      (data as any).onboardingStep = undefined;
+      (data as any).onboardingCompletedAt = new Date().toISOString();
+      await db.update(users).set({ onboardingData: data }).where(eq(users.id, user.id));
     }
 
     // Help text (fallback)
