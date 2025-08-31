@@ -40,23 +40,47 @@ export async function GET(
         .digest('hex')
     : null;
 
-  // WhatsApp fetches links for previews; don’t treat those as “clicks”
-  const isPreview = userAgent.toLowerCase().includes('whatsapp');
+  // Detect unfurl/preview crawlers (Meta/WhatsApp, Facebook, Slack, Twitter, Telegram, Discord, LinkedIn)
+  const ua = (userAgent || '').toLowerCase();
+  const purpose = (request.headers.get('purpose') || request.headers.get('x-purpose') || '').toLowerCase();
+  const isKnownPreviewUA = (
+    ua.includes('whatsapp') ||
+    ua.includes('facebookexternalhit') ||
+    ua.includes('facebookcatalog') ||
+    ua.includes('instagram') ||
+    ua.includes('slackbot') ||
+    ua.includes('twitterbot') ||
+    ua.includes('telegrambot') ||
+    ua.includes('discordbot') ||
+    ua.includes('linkedinbot')
+  );
+  const isPrefetchHeader = purpose === 'prefetch' || purpose === 'preview';
+  const isPreview = isKnownPreviewUA || isPrefetchHeader;
 
-  // Insert a row into click_events
-  await db.insert(clickEvents).values({
-    id: createId(),
-    token: link.token,
-    userId: link.userId,
-    articleId: link.articleId,
-    userAgent,
-    ipHash,
-    isPreview,
-    // ts will default to now()
-  });
+  // Additional guard: only count as a real click if UA looks like a real browser
+  // Heuristic: mozilla + (chrome|safari|firefox|edg) or presence of sec-ch-ua header
+  const secChUa = request.headers.get('sec-ch-ua') || '';
+  const isLikelyBrowser = (
+    ua.includes('mozilla') && (ua.includes('chrome') || ua.includes('safari') || ua.includes('firefox') || ua.includes('edg'))
+  ) || !!secChUa;
+  const countAsClick = !isPreview && isLikelyBrowser;
+
+  // Only record real user clicks; skip known preview/unfurl and non-browser requests
+  if (countAsClick) {
+    await db.insert(clickEvents).values({
+      id: createId(),
+      token: link.token,
+      userId: link.userId,
+      articleId: link.articleId,
+      userAgent,
+      ipHash,
+      isPreview: false,
+      // ts will default to now()
+    });
+  }
 
   // On real user clicks, gently update the user's vector toward the article
-  if (!isPreview) {
+  if (countAsClick) {
     const [articleRow] = await db
       .select()
       .from(articles)

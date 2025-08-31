@@ -2,10 +2,10 @@ import { inngest } from './client';
 import { ingestOnce, type Article as IngestArticle } from 'news-ingestion-package';
 import { rankFromArticles, type Article as PersonalizationArticle, type UserState } from 'paperboy-personalization';
 import { db } from '@/lib/db';
-import { articles, users } from '@/lib/db/schema';
+import { articles, users, clickLinks } from '@/lib/db/schema';
 import { sendWhatsAppMessage } from '@/lib/twilio';
 import { summarizeArticlesForDigest } from '@/lib/openai';
-import { sql, gte, eq } from 'drizzle-orm';
+import { sql, gte, eq, and } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { createRedirectLink } from '@/lib/ctr';
 import { subDays, isSameDay } from 'date-fns';
@@ -127,8 +127,18 @@ export const generateUserDigests = inngest.createFunction(
           .from(articles)
           .where(gte(articles.publishedAt, tenDaysAgo));
 
+        // Exclude articles already sent to this user (last 30 days)
+        const thirtyDaysAgo = subDays(new Date(), 30);
+        const sentRows = await db
+          .select({ articleId: clickLinks.articleId })
+          .from(clickLinks)
+          .where(and(eq(clickLinks.userId, user.id), gte(clickLinks.createdAt, thirtyDaysAgo)));
+        const sentIds = new Set(sentRows.map(r => r.articleId));
+
         // Normalize into the shape expected by ranker
-        const recent: PersonalizationArticle[] = recentRows.map((row) => ({
+        const recent: PersonalizationArticle[] = recentRows
+          .filter((row) => !sentIds.has(row.id))
+          .map((row) => ({
           id: row.id,
           url: row.url,
           publisher: row.publisher ?? undefined,
@@ -137,6 +147,7 @@ export const generateUserDigests = inngest.createFunction(
           text: row.textContent,
           embedding: coerceVector(row.embedding),
         }));
+        console.log(`[digest] user=${user.id} candidates=${recentRows.length} filteredSent=${sentRows.length} remaining=${recent.length}`);
 
         // 3) Rank and take top 5 (filter out items missing embeddings)
         const textById = new Map(recent.map((a) => [a.id, a.text] as const));
