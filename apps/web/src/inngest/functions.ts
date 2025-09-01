@@ -5,7 +5,7 @@ import { db } from '@/lib/db';
 import { articles, users, clickLinks, digestMessages } from '@/lib/db/schema';
 import { sendWhatsAppMessage } from '@/lib/twilio';
 import { summarizeArticlesForDigest } from '@/lib/openai';
-import { sql, gte, eq, and } from 'drizzle-orm';
+import { sql, gte, eq, and, desc, inArray } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { createRedirectLink } from '@/lib/ctr';
 import { subDays, isSameDay } from 'date-fns';
@@ -123,9 +123,18 @@ export const generateUserDigests = inngest.createFunction(
         // 2) Fetch recent articles (≤ 10 days)
         const tenDaysAgo = subDays(new Date(), 10);
         const recentRows = await db
-          .select()
+          .select({
+            id: articles.id,
+            url: articles.url,
+            publisher: articles.publisher,
+            publishedAt: articles.publishedAt,
+            title: articles.title,
+            embedding: articles.embedding,
+          })
           .from(articles)
-          .where(gte(articles.publishedAt, tenDaysAgo));
+          .where(gte(articles.publishedAt, tenDaysAgo))
+          .orderBy(desc(articles.publishedAt))
+          .limit(2000);
 
         // Exclude articles already sent to this user (last 30 days)
         const thirtyDaysAgo = subDays(new Date(), 30);
@@ -152,7 +161,6 @@ export const generateUserDigests = inngest.createFunction(
         console.log(`[digest] user=${user.id} candidates=${recentRows.length} filteredSent=${sentRows.length} remaining=${recent.length}`);
 
         // 3) Rank and take top 5 (filter out items missing embeddings)
-        const textById = new Map(recentRows.map((r) => [r.id, r.textContent] as const));
         const vec = coerceVector(user.profileVector) ?? new Array(1536).fill(0);
         const itemsForRanking = recent.filter((a) => Array.isArray(a.embedding) && a.embedding.length > 0);
         // Build simple preferences from userSources/userCreators in the future.
@@ -178,6 +186,16 @@ export const generateUserDigests = inngest.createFunction(
         type ArticleMessage = { articleId: string; body: string };
         const articleMessages: ArticleMessage[] = [];
 
+        // Fetch text content only for top items to keep queries small
+        const topIds = rankedItems.map(i => i.id);
+        const bodies = topIds.length
+          ? await db
+              .select({ id: articles.id, textContent: articles.textContent })
+              .from(articles)
+              .where(inArray(articles.id, topIds))
+          : [] as Array<{ id: string; textContent: string | null }>;
+        const textById = new Map(bodies.map(b => [b.id, b.textContent] as const));
+
         for (const item of rankedItems) {
           const link = await createRedirectLink({
             userId: user.id,
@@ -190,7 +208,7 @@ export const generateUserDigests = inngest.createFunction(
           try {
             summary = await summarizeArticlesForDigest({
               title: item.title,
-              text: textById.get(item.id),
+              text: textById.get(item.id) || undefined,
             });
           } catch {
             // Minimal fallback to avoid failing the entire digest
